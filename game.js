@@ -2440,6 +2440,11 @@ var AUDIO = (function () {
   function music(n) {
     if (!TRACKS[n] || name === n) return;
     name = n;
+    /* 30 Nov 2026: a track the preloader is still fetching starts from its
+       copy when it lands (asking for the URL now downloaded it twice) */
+    if (window.ASSETS && ASSETS.whenFile && !ASSETS.hasFile(DIR + TRACKS[n])) {
+      return ASSETS.whenFile(DIR + TRACKS[n], function () { if (name === n) { name = ''; music(n); } });
+    }
     var old = cur;
     var a = new Audio(src(TRACKS[n]));
     a.__wantPlay = true;
@@ -2829,16 +2834,25 @@ var DIALOG = (function () {
   /* decoded once, up front, so a speaker's first line never waits on it —
      20 Nov 2026: from the preloader's local copy, once it has it (asking
      for the file's URL before that downloaded it a second time) */
-  var decodeFaces = function () {
-    ['rill', 'veth'].forEach(function (k) {
+  ['rill', 'veth'].forEach(function (k) {
+    var decode = function () {
       var im = new Image(); im.src = ASSET(FACES[k].src);
       if (im.decode) im.decode().catch(function () {});
-    });
-  };
-  if (window.ASSETS) ASSETS.whenReady(decodeFaces); else decodeFaces();
+    };
+    if (window.ASSETS && ASSETS.whenFile) ASSETS.whenFile(FACES[k].src, decode); else decode();
+  });
   var facePlayer = null, faceWho = '';
   function portrait(who) {
     var fs = FACES[who];
+    /* 30 Nov 2026: a face sheet the preloader has not delivered yet (START
+       no longer waits for it) leaves the circle empty for that moment and
+       starts once its copy lands — never a second download of the sheet */
+    if (fs && window.ASSETS && ASSETS.hasFile && !ASSETS.hasFile(fs.src)) {
+      if (facePlayer) { facePlayer.stop(); facePlayer = null; faceWho = ''; }
+      face.style.backgroundImage = 'none';
+      ASSETS.whenFile(fs.src, function () { if (box && cur === who && box.classList.contains('on')) portrait(who); });
+      return;
+    }
     if (fs) {
       if (faceWho !== who) {
         if (facePlayer) facePlayer.stop();
@@ -9426,23 +9440,29 @@ var NP_LEVEL = 4;
     if (routed) ASSETS.whenPlayable(function () { setTimeout(npUp, 0); });
     /* 20 Nov 2026: the cover is built once the preloader has its pictures
        (they head its queue), so each is downloaded once and drawn locally */
-    else ASSETS.whenFirst(function () { setTimeout(coverUp, 0); });
+    else (function () {
+      /* only the cover's own pictures: the map and the faces behind them in
+         the queue are not waited for */
+      var need = ['hangar.webp', 'logo.webp', 'start.webp', 'rill-full.webp', 'veth-full.webp'], left = need.length;
+      need.forEach(function (f) {
+        ASSETS.whenFile('assets/cover/' + f, function () { if (--left === 0) setTimeout(coverUp, 0); });
+      });
+    })();
     function coverUp() {
       finished = true; phase = 'over'; kill();
       /* 18 Nov 2026: the dark screen stays until the cover is DRAWN, and
          the map is not put up until START — nothing else is ever seen
          before the cover */
       var lv = LEVELS.filter(function (l) { return l.id === NP_LEVEL; })[0];
-      var ready = false;
-      ASSETS.whenReady(function () { ready = true; });
+      /* 30 Nov 2026: NO LOADING ON THE START SCREEN. START is there as soon
+         as the cover is, and goes straight into the story; the rest of the
+         game keeps downloading behind it, in the order it is needed. Only
+         the map is waited for (it comes in with the cover's pictures). */
       window.STORY.gate(function () {
-        mapImg.src = ASSET(MAP_SRC);
-        restMap();
-        var barUp = !ready;
-        if (barUp) { loader.classList.remove('gone'); loader.classList.add('wait'); show(loader, true); }
-        ASSETS.whenReady(function () {
+        ASSETS.whenFile(MAP_SRC, function () {
+          mapImg.src = ASSET(MAP_SRC);
+          restMap();
           imgReady(mapImg, function () {
-            if (barUp) hideLoader();
             window.STORY.open(function () { window.TEACH_SCREEN.play(lv, null, null); });
           });
         });
@@ -9991,10 +10011,7 @@ var STORY = (function () {
     document.body.classList.remove('no-map');
     root = el('div', 'story cover', stage);
     root.id = 'story';
-    /* 20 Nov 2026: the cover's music starts from the preloaded copy (before
-       that it was fetched from its URL and then again by the preloader) */
-    if (window.ASSETS && !ASSETS.ready()) ASSETS.whenReady(function () { if (root && root.id === 'story') AUDIO.music('story'); });
-    else AUDIO.music('story');
+    AUDIO.music('story');
     root.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
 
     var bg = el('i', 'cv-bg', root);
@@ -10071,32 +10088,6 @@ var STORY = (function () {
     var bs = el('i', 'cv-shine', b);
     bs.style.webkitMaskImage = bs.style.maskImage = 'url("' + ASSET(COVER + 'start.webp') + '")';
 
-    /* 20 Nov 2026: START WAITS FOR EVERY FILE. Until the preloader has all of
-       the game on this device, START is hidden and cannot be pressed, and a
-       loading bar stands in its place; at 100% the bar goes and START pops
-       in. The press itself checks too (below), so the keyboard (Enter/Space
-       on the button) and code cannot start early either. */
-    var gateBar = el('div', 'cv-load', root);
-    gateBar.innerHTML = '<span class="cv-load-lt"></span><span class="cv-load-bar"><i></i></span>';
-    gateBar.querySelector('.cv-load-lt').textContent = i18n('ui.loading');
-    var gateFill = gateBar.querySelector('i');
-    var allIn = function () { return !window.ASSETS || ASSETS.ready(); };
-    if (!allIn()) {
-      b.classList.add('cv-wait');
-      b.disabled = true;
-      b.setAttribute('aria-hidden', 'true');
-      ASSETS.onAllProgress(function (f) { gateFill.style.width = (Math.round(f * 1000) / 10) + '%'; });
-      ASSETS.whenReady(function () {
-        gateFill.style.width = '100%';
-        gateBar.classList.add('done');
-        b.disabled = false;
-        b.removeAttribute('aria-hidden');
-        b.classList.remove('cv-wait');
-        b.classList.add('cv-pop');
-      });
-    } else {
-      gateBar.classList.add('done');
-    }
 
     /* 9 Nov 2026: THE TITLE, SAID. The narrator reads the game's name as
        the cover comes up (when the browser allows sound by then), and any
@@ -10119,7 +10110,7 @@ var STORY = (function () {
 
     b.addEventListener('click', function (e) {
       e.stopPropagation();
-      if (root.classList.contains('leaving') || !allIn()) return;
+      if (root.classList.contains('leaving')) return;
       SFX.arm();
       VOICE.unlock();
       if (VOICE.saying(titleVO)) VOICE.stop();
