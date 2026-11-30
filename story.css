@@ -378,12 +378,35 @@
   box-shadow: 0 0 0 max(2px, calc(var(--u) * 0.2)) #ffd166, 0 0 calc(var(--u) * 1.4) rgba(255,209,102,0.85);
   animation: syPulseS 0.9s ease-in-out infinite;
 }
-#teach.hl-verify .tc-go {
-  opacity: 1; color: #fff;
-  box-shadow: 0 0 0 max(2px, calc(var(--u) * 0.24)) #ffd166, 0 0 calc(var(--u) * 2) rgba(255,209,102,0.85);
+/* 30 Nov 2026: VERIFY'S TURN — the button is cut to its chamfered shape
+   with clip-path, which clipped away the old outer glow (it never showed);
+   the highlight is inside it now: the key turns gold, ringed, and pulses */
+#teach.hl-verify .tc-go,
+#teach.trying.hl-verify .tc-go,
+#teach.trying.hl-verify .tc-go:hover {
+  opacity: 1; color: #1b2440; text-shadow: none;
+  background: linear-gradient(180deg, #ffe08a 0%, #ffb52e 100%);
+  box-shadow: inset 0 0 0 max(2px, calc(var(--u) * 0.24)) #fff4c9,
+              inset 0 calc(var(--u) * -0.4) 0 rgba(160, 90, 0, 0.35);
   /* 9 Nov 2026: pulses with `scale`, so its own centring transform stays */
   animation: syPulseS 0.9s ease-in-out infinite;
 }
+/* 30 Nov 2026: THE SPOTLIGHT on the step an instruction names (spot() in
+   game.js): a window whose shadow dims everything around it */
+#teach .tc-spot {
+  position: absolute; z-index: 8; pointer-events: none;
+  border-radius: calc(var(--u) * 1.2);
+  box-shadow: 0 0 0 200vmax rgba(4, 8, 18, 0.62),
+              inset 0 0 0 max(2px, calc(var(--u) * 0.2)) rgba(255, 209, 102, 0.9),
+              0 0 calc(var(--u) * 2.4) calc(var(--u) * 0.4) rgba(255, 209, 102, 0.45);
+  opacity: 0;
+  transition: opacity 320ms ease, left 420ms cubic-bezier(0.22, 1, 0.36, 1),
+              top 420ms cubic-bezier(0.22, 1, 0.36, 1), width 420ms cubic-bezier(0.22, 1, 0.36, 1),
+              height 420ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 420ms ease;
+}
+#teach .tc-spot.on { opacity: 1; }
+#teach .tc-spot.round { border-radius: 50%; }
+@media (prefers-reduced-motion: reduce) { #teach .tc-spot { transition: opacity 200ms ease; } }
 @keyframes syPulseS { 0%, 100% { scale: 1; filter: brightness(1); } 50% { scale: 1.04; filter: brightness(1.25); } }
 
 /* ---- Level 2: the command centre with the two headquarters ----------- */

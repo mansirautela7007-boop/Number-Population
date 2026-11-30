@@ -6857,31 +6857,92 @@ var NP_LEVEL = 4;
     })(0);
   }
 
-  /* HOW TO PLAY, INSIDE THE GUIDED EXAMPLE (6 Nov 2026): before the child
-     sets Country A, the controls are shown one at a time — the arrows (and
-     the swipe, on the first dial), then VERIFY — each lit while its line is
-     said. Then the report is open, with the hand guiding it. */
+  /* THE SPOTLIGHT (30 Nov 2026): while an instruction names a step, the
+     rest of the screen dims and a lit window frames the thing to use. One
+     element, moved and resized from step to step (it glides), with a hole cut
+     by its own shadow: the target shows through untouched, and it never
+     takes a tap (pointer-events: none). Under the hands (z 9), and the
+     dialogue box and the swipe sit above the whole lesson, so the line and
+     the pointing stay bright. spot(null) lifts it. */
+  var spotEl = null;
+  function spot(target, pad, round) {
+    if (!root) return;
+    if (!target) { if (spotEl) spotEl.classList.remove('on'); return; }
+    if (!spotEl || !spotEl.isConnected) spotEl = el('i', 'tc-spot', root);
+    var S = root.getBoundingClientRect(), r = target.getBoundingClientRect();
+    var p = (pad == null ? 0.8 : pad) * S.width / 100;     // pad in --u
+    spotEl.style.left = ((r.left - p - S.left) / S.width * 100) + '%';
+    spotEl.style.top = ((r.top - p - S.top) / S.height * 100) + '%';
+    spotEl.style.width = ((r.width + 2 * p) / S.width * 100) + '%';
+    spotEl.style.height = ((r.height + 2 * p) / S.height * 100) + '%';
+    spotEl.classList.toggle('round', !!round);
+    void spotEl.offsetWidth;
+    spotEl.classList.add('on');
+  }
+
+  /* HOW TO PLAY, INSIDE THE GUIDED EXAMPLE (6 Nov 2026; reordered 30 Nov
+     2026): the speaker is shown first (the hand on it while its line is
+     said), then the scroll line with the dials lit and the swipe shown —
+     and then THE CHILD SCROLLS: the report opens with the hand on the first
+     place to change. VERIFY is not talked about yet: once every place is
+     right it lights up, a hand taps on it and its line is said
+     (verifyCue). No line is said while the child is setting the number, so
+     the dials are never locked under them. */
   function howTo(item) {
     var lines = script.howTo || [], mine = tryIdx;
-    var step = function (k) {
+    var scrollLine = lines.filter(function (l) { return !/verify/i.test(l); })[0];
+    verifyLine = lines.filter(function (l) { return /verify/i.test(l); })[0] || '';
+    verifySaid = false;
+    var open = function () {
       if (!root || tryIdx !== mine) return;
       root.classList.remove('hl-arrows', 'hl-verify');
-      if (k >= lines.length) {
-        tryOn = true; root.classList.add('trying');
-        lastAct = performance.now();
-        speakerHand(true);
-        guideHand();
-        return;
-      }
-      /* 11 Nov 2026: the arrows line is gone; each line lights what it names */
-      var verify = /verify/i.test(lines[k]);
-      root.classList.add(verify ? 'hl-verify' : 'hl-arrows');
-      var demoCol = firstWrong(item.target) || cols[0];
-      if (!verify && demoCol) SWIPE.show(demoCol.el.querySelector('.tc-screen'), demoCol.drum);
-      else SWIPE.hide();
-      say(teacher(), lines[k], function () { after(T.settle, function () { step(k + 1); }); });
+      spot(null);
+      SWIPE.hide();
+      tryOn = true; root.classList.add('trying');
+      lastAct = performance.now();
+      guideHand();
     };
-    whenQuiet(function () { step(0); });
+    var scroll = function () {
+      if (!root || tryIdx !== mine) return;
+      if (!scrollLine) return open();
+      root.classList.add('hl-arrows');
+      spot(card, 0.4);
+      var demoCol = firstWrong(item.target) || cols[0];
+      if (demoCol) SWIPE.show(demoCol.el.querySelector('.tc-screen'), demoCol.drum);
+      say(teacher(), scrollLine, function () { after(T.settle, open); });
+    };
+    whenQuiet(function () {
+      if (!root || tryIdx !== mine) return;
+      var sp = script.speakerHint && ask && ask.querySelector('.tc-speaker');
+      if (!sp) return scroll();
+      var S = root.getBoundingClientRect(), r = sp.getBoundingClientRect();
+      if (spkHand) spkHand.remove();
+      spkHand = el('i', 'tc-spk-hand', root);
+      spkHand.innerHTML = SWIPE.hand();
+      spkHand.style.left = ((r.right - S.left) / S.width * 100) + '%';
+      spkHand.style.top = ((r.top + r.height / 2 - S.top) / S.height * 100) + '%';
+      spot(sp, 0.7, true);
+      say(teacher(), script.speakerHint, function () {
+        if (spkHand) { spkHand.remove(); spkHand = null; }
+        after(T.settle, scroll);
+      }, true);
+    });
+  }
+
+  /* THE GUIDED REPORT'S LAST STEP (30 Nov 2026): every place right — VERIFY
+     lights and pulses, the tapping hand goes onto it, and the VERIFY line is
+     said the first time; a place turned wrong again takes it all down and
+     the scroll hand comes back */
+  var verifyLine = '', verifySaid = false;
+  function verifyCue(on) {
+    if (!root) return;
+    root.classList.toggle('hl-verify', !!on);
+    goHand(!!on);
+    if (on && !verifySaid && verifyLine) {
+      verifySaid = true;
+      spot(goBtn, 0.8);
+      say(teacher(), verifyLine, function () { spot(null); }, true);
+    } else if (!on) spot(null);
   }
 
   /* THE HAND NUDGE (9 Nov 2026): 20 s with nothing touched during a report
@@ -6963,7 +7024,8 @@ var NP_LEVEL = 4;
   function armHand() {
     var shownAt = 0, mine = ++handSeq, shown = false, armedAt = performance.now();
     var quietFor = function () { return performance.now() - Math.max(armedAt, window.lastInputAt || 0); };
-    var hideAll = function () { scrollTo(null); goHand(false); };
+    /* the guided report's VERIFY cue (verifyCue) keeps its own hand */
+    var hideAll = function () { scrollTo(null); if (!root.classList.contains('hl-verify')) goHand(false); };
     (function tick() {
       after(500, function () {
         if (mine !== handSeq || !root) return;
@@ -7025,8 +7087,11 @@ var NP_LEVEL = 4;
   function guideHand() {
     var item = script && script.tries[tryIdx];
     if (!root || !tryOn || !item || !item.guide) return;
-    /* 11 Nov 2026: the hand shows the scroll on the place to change */
-    scrollTo(firstWrong(item.target));
+    /* 11 Nov 2026: the hand shows the scroll on the place to change;
+       30 Nov 2026: with none left to change, it is VERIFY's turn */
+    var at = firstWrong(item.target);
+    scrollTo(at);
+    verifyCue(!at);
   }
 
   function onChanged() {
@@ -7057,7 +7122,8 @@ var NP_LEVEL = 4;
     SWIPE.hide();
     goHand(false);
     if (ask) ask.classList.remove('on');
-    root.classList.remove('bad', 'trying');
+    root.classList.remove('bad', 'trying', 'hl-verify');
+    spot(null);
     clearMarks();
     SFX.play('lock');
     SFX.play('clap');
